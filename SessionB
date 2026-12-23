@@ -1,0 +1,37 @@
+-- lost update --
+
+BEGIN ISOLATION LEVEL READ COMMITTED; SELECT lessons_left FROM edu.subscriptions ORDER BY subscription_id LIMIT 1;
+
+UPDATE edu.subscriptions SET lessons_left = 4 WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); INSERT INTO edu.registrations (lesson_id, payment_id, attended, charged_amount) SELECT (SELECT lesson_id FROM edu.lessons WHERE name = 'Урок 2'), payment_id, false, 0 FROM edu.payments ORDER BY payment_id LIMIT 1; COMMIT;
+
+ROLLBACK;
+
+-- Решение lost update --
+
+BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT lessons_left FROM edu.subscriptions ORDER BY subscription_id LIMIT 1;
+
+UPDATE edu.subscriptions SET lessons_left = 4 WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); INSERT INTO edu.registrations (lesson_id, payment_id, attended, charged_amount) SELECT (SELECT lesson_id FROM edu.lessons WHERE name = 'Урок 2'), payment_id, false, 0 FROM edu.payments ORDER BY payment_id LIMIT 1; COMMIT;
+
+ROLLBACK;
+
+BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT lessons_left FROM edu.subscriptions ORDER BY subscription_id LIMIT 1; UPDATE edu.subscriptions SET lessons_left = 3 WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); INSERT INTO edu.registrations (lesson_id, payment_id, attended, charged_amount) SELECT (SELECT lesson_id FROM edu.lessons WHERE name = 'Урок 2'), payment_id, false, 0 FROM edu.payments ORDER BY payment_id LIMIT 1; COMMIT;
+
+-- non-repeatable read --
+
+BEGIN; INSERT INTO edu.payments (subscription_id, payment_date, amount, method, status) SELECT subscription_id, now(), 500.00, 'card', 'paid' FROM edu.subscriptions ORDER BY subscription_id LIMIT 1; COMMIT;
+
+-- Решение non-repeatable read --
+
+BEGIN;
+
+INSERT INTO edu.payments (subscription_id, payment_date, amount, method, status) SELECT subscription_id, now(), 500.00, 'card', 'paid' FROM edu.subscriptions ORDER BY subscription_id LIMIT 1;
+
+COMMIT;
+
+-- phantom read --
+
+BEGIN; INSERT INTO edu.lessons (teacher_id, subject_id, name, lesson_date, start_time, end_time) SELECT t.teacher_id, s.subject_id, 'Урок 3', DATE '2026-12-22', TIME '10:00', TIME '11:00' FROM edu.teachers t JOIN edu.teacher_subjects ts ON ts.teacher_id = t.teacher_id JOIN edu.subjects s ON s.subject_id = ts.subject_id WHERE t.name = 'Александра' AND s.name = 'Математика'; COMMIT;
+
+-- Решение phantom read --
+
+BEGIN; INSERT INTO edu.lessons (teacher_id, subject_id, name, lesson_date, start_time, end_time) SELECT t.teacher_id, s.subject_id, 'Урок 3', DATE '2026-12-22', TIME '10:00', TIME '11:00' FROM edu.teachers t JOIN edu.teacher_subjects ts ON ts.teacher_id = t.teacher_id JOIN edu.subjects s ON s.subject_id = ts.subject_id WHERE t.name = 'Александра' AND s.name = 'Математика'; COMMIT;
