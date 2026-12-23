@@ -1,0 +1,148 @@
+DROP SCHEMA IF EXISTS edu CASCADE;
+
+CREATE SCHEMA edu;
+
+CREATE TABLE edu.teachers (
+    teacher_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name varchar(100) NOT NULL UNIQUE,
+    phone varchar(20),
+    email varchar(100),
+    address varchar(200)
+);
+
+CREATE TABLE edu.subjects (
+    subject_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name varchar(100) NOT NULL UNIQUE
+);
+
+CREATE TABLE edu.teacher_subjects (
+    teacher_id integer NOT NULL REFERENCES edu.teachers(teacher_id) ON DELETE CASCADE,
+    subject_id integer NOT NULL REFERENCES edu.subjects(subject_id) ON DELETE CASCADE,
+    is_main boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (teacher_id, subject_id)
+);
+
+CREATE TABLE edu.students (
+    student_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name varchar(100) NOT NULL,
+    phone varchar(20),
+    email varchar(100),
+    address varchar(200)
+);
+
+CREATE TABLE edu.lessons (
+    lesson_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    teacher_id integer NOT NULL,
+    subject_id integer NOT NULL,
+    name varchar(100) NOT NULL,
+    lesson_date date NOT NULL,
+    start_time time NOT NULL,
+    end_time time NOT NULL,
+    status varchar(50) NOT NULL DEFAULT 'planned',
+    format varchar(20) NOT NULL DEFAULT 'offline',
+    link varchar(200),
+    place varchar(100),
+    room integer,
+    comment text,
+    CONSTRAINT fk_lessons_teacher_subject
+        FOREIGN KEY (teacher_id, subject_id)
+        REFERENCES edu.teacher_subjects(teacher_id, subject_id),
+    CONSTRAINT chk_lessons_time CHECK (end_time > start_time)
+);
+
+CREATE TABLE edu.subscriptions (
+    subscription_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    student_id integer NOT NULL REFERENCES edu.students(student_id) ON DELETE CASCADE,
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    lessons_left integer NOT NULL DEFAULT 0 CHECK (lessons_left >= 0)
+);
+
+CREATE TABLE edu.payments (
+    payment_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    subscription_id integer NOT NULL REFERENCES edu.subscriptions(subscription_id) ON DELETE CASCADE,
+    payment_date timestamp NOT NULL DEFAULT now(),
+    amount numeric(10,2) NOT NULL CHECK (amount >= 0),
+    method varchar(20) NOT NULL,
+    status varchar(20) NOT NULL
+);
+
+CREATE TABLE edu.registrations (
+    lesson_id integer NOT NULL REFERENCES edu.lessons(lesson_id) ON DELETE CASCADE,
+    payment_id integer NOT NULL REFERENCES edu.payments(payment_id) ON DELETE CASCADE,
+    attended boolean NOT NULL DEFAULT false,
+    charged_amount numeric(10,2) NOT NULL DEFAULT 0 CHECK (charged_amount >= 0),
+    PRIMARY KEY (lesson_id, payment_id)
+);
+
+INSERT INTO edu.subjects (name) VALUES
+    ('Математика'), ('Физика'), ('Информатика');
+
+INSERT INTO edu.teachers (name, phone, email, address) VALUES
+    ('Александра', '+7 866 555-35-35', 'alex@gmail.com', 'ул. Ленина, 1'),
+    ('Иван',       '+7 999 111-22-33', 'ivan@gmail.com', 'ул. Мира, 10'),
+    ('Мария',      '+7 999 222-33-44', 'maria@gmail.com', 'ул. Садовая, 3');
+
+INSERT INTO edu.teacher_subjects (teacher_id, subject_id, is_main)
+SELECT t.teacher_id, s.subject_id, v.is_main
+FROM (VALUES
+    ('Александра', 'Математика',  true),
+    ('Александра', 'Физика',      false),
+    ('Иван',       'Информатика', true),
+    ('Мария',      'Математика',  false)
+) AS v(tname, sname, is_main)
+JOIN edu.teachers t ON t.name = v.tname
+JOIN edu.subjects s ON s.name = v.sname;
+
+INSERT INTO edu.students (name, phone, email, address) VALUES
+    ('Студент 1', '+7 900 000-00-01', 's1@mail.ru', 'ул. Студенческая, 1'),
+    ('Студент 2', '+7 900 000-00-02', 's2@mail.ru', 'ул. Студенческая, 2');
+
+INSERT INTO edu.subscriptions (student_id, start_date, end_date, lessons_left)
+SELECT student_id, DATE '2026-12-01', DATE '2027-01-01', 5
+FROM edu.students
+WHERE name = 'Студент 1';
+
+INSERT INTO edu.lessons (
+    teacher_id, subject_id, name, lesson_date,
+    start_time, end_time, status, format, place, room
+)
+SELECT
+    t.teacher_id, s.subject_id, 'Вводный урок', DATE '2026-12-20',
+    TIME '10:00', TIME '11:00', 'planned', 'offline', 'Кабинет', 101
+FROM edu.teachers t
+JOIN edu.teacher_subjects ts ON ts.teacher_id = t.teacher_id
+JOIN edu.subjects s ON s.subject_id = ts.subject_id
+WHERE t.name = 'Александра' AND s.name = 'Математика';
+
+INSERT INTO edu.payments (subscription_id, payment_date, amount, method, status)
+SELECT subscription_id, TIMESTAMP '2026-12-05 10:00:00', 1000.00, 'card', 'paid'
+FROM edu.subscriptions
+WHERE student_id = (SELECT student_id FROM edu.students WHERE name = 'Студент 1');
+
+INSERT INTO edu.lessons (
+    teacher_id, subject_id, name, lesson_date,
+    start_time, end_time, status, format, place, room
+)
+SELECT
+    t.teacher_id, s.subject_id, 'Урок 2', DATE '2026-12-21',
+    TIME '10:00', TIME '11:00', 'planned', 'offline', 'Кабинет', 101
+FROM edu.teachers t
+JOIN edu.teacher_subjects ts ON ts.teacher_id = t.teacher_id
+JOIN edu.subjects s ON s.subject_id = ts.subject_id
+WHERE t.name = 'Александра' AND s.name = 'Математика';
+
+SELECT 'подписки' AS что, lessons_left::text AS значение FROM edu.subscriptions
+UNION ALL
+SELECT 'сумма оплат', sum(amount)::text FROM edu.payments
+UNION ALL
+SELECT 'уроков', count(*)::text FROM edu.lessons;
+
+-- Сброс --
+BEGIN;
+DELETE FROM edu.registrations;
+DELETE FROM edu.payments WHERE amount <> 1000.00;
+DELETE FROM edu.lessons WHERE name = 'Урок 3';
+UPDATE edu.subscriptions SET lessons_left = 5
+WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1);
+COMMIT;
