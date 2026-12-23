@@ -34,9 +34,13 @@ WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY 
 ### Аномалия при READ COMMITTED
 
 | 1. Окно A| BEGIN ISOLATION LEVEL READ COMMITTED; SELECT lessons_left FROM edu.subscriptions ORDER BY subscription_id LIMIT 1;
+
 | 2. Окно B| BEGIN ISOLATION LEVEL READ COMMITTED; SELECT lessons_left FROM edu.subscriptions ORDER BY subscription_id LIMIT 1;
+
 | 3. Окно A| UPDATE edu.subscriptions SET lessons_left = 4 WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); INSERT INTO edu.registrations (lesson_id, payment_id, attended, charged_amount) SELECT (SELECT lesson_id FROM edu.lessons WHERE name = 'Вводный урок'), payment_id, false, 0 FROM edu.payments ORDER BY payment_id LIMIT 1; COMMIT;
+
 | 4. Окно B| UPDATE edu.subscriptions SET lessons_left = 4 WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); INSERT INTO edu.registrations (lesson_id, payment_id, attended, charged_amount) SELECT (SELECT lesson_id FROM edu.lessons WHERE name = 'Урок 2'), payment_id, false, 0 FROM edu.payments ORDER BY payment_id LIMIT 1; COMMIT;
+
 | 5. Окно A| SELECT lessons_left FROM edu.subscriptions ORDER BY subscription_id LIMIT 1; SELECT count(*) FROM edu.registrations;
 
 Результат: lessons_left = 4 (должно быть 3), registrations = 2. Оба ученика записаны, но списан только один урок
@@ -48,11 +52,17 @@ WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY 
 ### Решение
 
 | 1. Окно A| BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT lessons_left FROM edu.subscriptions ORDER BY subscription_id LIMIT 1;
+
 | 2. Окно B| BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT lessons_left FROM edu.subscriptions ORDER BY subscription_id LIMIT 1;
+
 | 3. Окно A| UPDATE edu.subscriptions SET lessons_left = 4 WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); INSERT INTO edu.registrations (lesson_id, payment_id, attended, charged_amount) SELECT (SELECT lesson_id FROM edu.lessons WHERE name = 'Вводный урок'), payment_id, false, 0 FROM edu.payments ORDER BY payment_id LIMIT 1; COMMIT;
+
 | 4. Окно B| UPDATE edu.subscriptions SET lessons_left = 4 WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); INSERT INTO edu.registrations (lesson_id, payment_id, attended, charged_amount) SELECT (SELECT lesson_id FROM edu.lessons WHERE name = 'Урок 2'), payment_id, false, 0 FROM edu.payments ORDER BY payment_id LIMIT 1; COMMIT;
+
 | 5. Окно B| ROLLBACK;
+
 | 6. Окно B| BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT lessons_left FROM edu.subscriptions ORDER BY subscription_id LIMIT 1; UPDATE edu.subscriptions SET lessons_left = 3 WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); INSERT INTO edu.registrations (lesson_id, payment_id, attended, charged_amount) SELECT (SELECT lesson_id FROM edu.lessons WHERE name = 'Урок 2'), payment_id, false, 0 FROM edu.payments ORDER BY payment_id LIMIT 1; COMMIT;
+
 | 7. Окно A| SELECT lessons_left FROM edu.subscriptions ORDER BY subscription_id LIMIT 1; SELECT count(*) FROM edu.registrations;
 
 На шаге 4 окно B получает ошибку could not serialize access due to concurrent update. После ROLLBACK и повтора итог: 3 урока, 2 ученика
@@ -68,7 +78,9 @@ WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY 
 ### Аномалия при READ COMMITTED
 
 | 1. Окно A| BEGIN ISOLATION LEVEL READ COMMITTED; SELECT sum(amount) FROM edu.payments WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1);
+
 | 2. Окно B| BEGIN; INSERT INTO edu.payments (subscription_id, payment_date, amount, method, status) SELECT subscription_id, now(), 500.00, 'card', 'paid' FROM edu.subscriptions ORDER BY subscription_id LIMIT 1; COMMIT;
+
 | 3. Окно A| SELECT sum(amount) FROM edu.payments WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); COMMIT;
 
 Первое чтение 1000.00, второе 1500.00
@@ -80,7 +92,9 @@ WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY 
 ### Решение
 
 | 1. Окно A| BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT sum(amount) FROM edu.payments WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1);
+
 | 2. Окно B| BEGIN; INSERT INTO edu.payments (subscription_id, payment_date, amount, method, status) SELECT subscription_id, now(), 500.00, 'card', 'paid' FROM edu.subscriptions ORDER BY subscription_id LIMIT 1; COMMIT;
+
 | 3. Окно A| SELECT sum(amount) FROM edu.payments WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); COMMIT;
 
 Оба чтения дают 1000.00
@@ -96,7 +110,9 @@ WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY 
 ### Аномалия при READ COMMITTED
 
 | 1. Окно A| BEGIN ISOLATION LEVEL READ COMMITTED; SELECT count(`*`) FROM edu.lessons WHERE teacher_id = (SELECT teacher_id FROM edu.teachers WHERE name = 'Александра') AND lesson_date BETWEEN DATE '2026-12-15' AND DATE '2026-12-25';
+
 | 2. Окно B| BEGIN; INSERT INTO edu.lessons (teacher_id, subject_id, name, lesson_date, start_time, end_time) SELECT t.teacher_id, s.subject_id, 'Урок 3', DATE '2026-12-22', TIME '10:00', TIME '11:00' FROM edu.teachers t JOIN edu.teacher_subjects ts ON ts.teacher_id = t.teacher_id JOIN edu.subjects s ON s.subject_id = ts.subject_id WHERE t.name = 'Александра' AND s.name = 'Математика'; COMMIT;
+
 | 3. Окно A| SELECT count(*) FROM edu.lessons WHERE teacher_id = (SELECT teacher_id FROM edu.teachers WHERE name = 'Александра') AND lesson_date BETWEEN DATE '2026-12-15' AND DATE '2026-12-25'; COMMIT;
 
 Первое чтение 2, второе 3
@@ -108,7 +124,9 @@ WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY 
 ### Решение при REPEATABLE READ
 
 | 1. Окно A | BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(`*`) FROM edu.lessons WHERE teacher_id = (SELECT teacher_id FROM edu.teachers WHERE name = 'Александра') AND lesson_date BETWEEN DATE '2026-12-15' AND DATE '2026-12-25';
+
 | 2. Окно B | BEGIN; INSERT INTO edu.lessons (teacher_id, subject_id, name, lesson_date, start_time, end_time) SELECT t.teacher_id, s.subject_id, 'Урок 3', DATE '2026-12-22', TIME '10:00', TIME '11:00' FROM edu.teachers t JOIN edu.teacher_subjects ts ON ts.teacher_id = t.teacher_id JOIN edu.subjects s ON s.subject_id = ts.subject_id WHERE t.name = 'Александра' AND s.name = 'Математика'; COMMIT;
+
 | 3. Окно A | SELECT count(*) FROM edu.lessons WHERE teacher_id = (SELECT teacher_id FROM edu.teachers WHERE name = 'Александра') AND lesson_date BETWEEN DATE '2026-12-15' AND DATE '2026-12-25'; COMMIT;
 
 Оба чтения дают 2
@@ -122,10 +140,15 @@ WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY 
 Бизнес-смысл: администратор принял оплату 200 рублей и пытается поставить урок с ошибкой (end_time раньше start_time). CHECK-ограничение chk_lessons_time падает. Без savepoint пришлось бы откатывать всю транзакцию и оплата бы тоже пропала. С savepoint откатываем только ошибочный INSERT урока, оплата остаётся
 
 | 1. Окно A| BEGIN; INSERT INTO edu.payments (subscription_id, payment_date, amount, method, status) SELECT subscription_id, now(), 200.00, 'cash', 'paid' FROM edu.subscriptions ORDER BY subscription_id LIMIT 1;
+
 | 2. Окно A| SAVEPOINT before_lesson;
+
 | 3. Окно A| INSERT INTO edu.lessons (teacher_id, subject_id, name, lesson_date, start_time, end_time) SELECT t.teacher_id, s.subject_id, 'Некорректный урок', DATE '2026-12-25', TIME '11:00', TIME '10:00' FROM edu.teachers t JOIN edu.teacher_subjects ts ON ts.teacher_id = t.teacher_id JOIN edu.subjects s ON s.subject_id = ts.subject_id WHERE t.name = 'Александра' AND s.name = 'Математика';
+
 | 4. Окно A| ROLLBACK TO SAVEPOINT before_lesson;
+
 | 5. Окно A| COMMIT;
+
 | 6. Окно A| SELECT sum(amount) FROM edu.payments WHERE subscription_id = (SELECT subscription_id FROM edu.subscriptions ORDER BY subscription_id LIMIT 1); SELECT count(*) FROM edu.lessons WHERE name = 'Некорректный урок';
 
 На шаге 3 падает ошибка new row violates check constraint "chk_lessons_time". После ROLLBACK TO SAVEPOINT и COMMIT оплата 200 сохраняется, а некорректный урок не создаётся. Итог: сумма платежей 1200.00, некорректных уроков 0
